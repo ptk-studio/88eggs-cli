@@ -167,7 +167,7 @@ export async function showPipeline(slug: string, options: { project?: string; js
     return;
   }
   if (options.json) {
-    console.log(JSON.stringify(modelPins(pipeline).map(({ key, type, task, model, model_default }) => ({ key, type, task, model, model_default })), null, 2));
+    console.log(JSON.stringify(modelPins(pipeline), null, 2));
     return;
   }
   console.log(`${pipeline.name} (${pipeline.slug})`);
