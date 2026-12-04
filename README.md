@@ -50,7 +50,7 @@ npm link   # makes the `88eggs` command available globally
 88eggs task-runs status <taskRunId>        # poll a task run's status (model, cost, outputs, result asset)
 
 88eggs pipelines list [--project <projectId>]   # the pipeline catalog
-88eggs pipelines show <slug>               # one pipeline's detail + parameter spec
+88eggs pipelines show <slug> [--project <id>] [--json]  # detail, parameter spec, each step's model pin (--json: steps only)
 88eggs pipelines start <slug> [--project <projectId>] [--name <name>] [--param key=value ...]
                                             # start a pipeline run; unset parameters use the
                                             # pipeline's own defaults

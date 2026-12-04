@@ -307,10 +307,11 @@ pipelines
 
 pipelines
   .command("show <slug>")
-  .description("Show one pipeline's detail + parameter spec")
+  .description("Show one pipeline's detail, parameter spec and each step's model pin")
   .allowUnknownOption()
-  .option("--project <projectId>", "needed when the slug is in more than one project")
-  .action((slug: string, options: { project?: string }) => showPipeline(slug, options));
+  .option("--project <projectId>", "needed when the slug is in more than one project; also finds Builders/Offers pipelines")
+  .option("--json", "print only the steps: [{key, type, task, model, model_default}]")
+  .action((slug: string, options: { project?: string; json?: boolean }) => showPipeline(slug, options));
 
 pipelines
   .command("start <slug>")
