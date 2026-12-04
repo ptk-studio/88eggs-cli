@@ -23,7 +23,19 @@ type PipelineDetail = PipelineSummary & {
   // (88eggs-backend#246, 2026-07-25); `parameters` is read only as a fallback.
   inputs?: PipelineParameter[];
   parameters?: PipelineParameter[];
+  steps?: PipelineStep[];
 };
+
+type PipelineStep = {
+  key: string;
+  type?: string;
+  // A task step names its task (task_slug); a workflow step its workflow.
+  task_slug?: string;
+  workflow_slug?: string;
+  inputs?: Record<string, unknown>;
+};
+
+type PinRow = { key: string; type: string; task: string; model: string | null; model_default: unknown };
 
 type PipelineRunSummary = {
   id: string;
@@ -129,9 +141,33 @@ export async function listPipelines(
   }
 }
 
-export async function showPipeline(slug: string, options: { project?: string } = {}): Promise<void> {
+// A step's model pin: its `model` input, else the first `*_model` input (song_model, tts_model, ...).
+// A template pin ({{pipeline.inputs.x}}) is shown as is, with that pipeline input's default alongside.
+export function modelPins(pipeline: PipelineDetail): PinRow[] {
+  const defaults = new Map(specOf(pipeline).map((p) => [p.name, p.default]));
+  return (pipeline.steps ?? []).map((step) => {
+    const inputs = step.inputs ?? {};
+    const name = "model" in inputs ? "model" : Object.keys(inputs).find((k) => k.endsWith("_model"));
+    const value = name === undefined ? undefined : inputs[name];
+    const model = typeof value === "string" ? value : value === undefined || value === null ? null : JSON.stringify(value);
+    const ref = model === null ? null : /^\{\{\s*pipeline\.inputs\.([\w-]+)\s*\}\}$/.exec(model);
+    return {
+      key: step.key,
+      type: step.type ?? "-",
+      task: step.task_slug ?? step.workflow_slug ?? "-",
+      model,
+      model_default: ref ? (defaults.get(ref[1]) ?? null) : null,
+    };
+  });
+}
+
+export async function showPipeline(slug: string, options: { project?: string; json?: boolean } = {}): Promise<void> {
   const pipeline = await resolvePipelineBySlug(slug, options.project);
   if (!pipeline) {
+    return;
+  }
+  if (options.json) {
+    console.log(JSON.stringify(modelPins(pipeline), null, 2));
     return;
   }
   console.log(`${pipeline.name} (${pipeline.slug})`);
@@ -145,6 +181,14 @@ export async function showPipeline(slug: string, options: { project?: string } =
     console.log(
       `  --param ${param.name}=<value>  (${param.type}${required}, default: ${JSON.stringify(param.default)})${options}`,
     );
+  }
+  const rows = modelPins(pipeline);
+  if (rows.length > 0) {
+    console.log("Steps (step key \u00b7 type \u00b7 task \u00b7 model pin):");
+    for (const r of rows) {
+      const pin = r.model === null ? "-" : r.model_default !== null ? `${r.model} (default: ${JSON.stringify(r.model_default)})` : r.model;
+      console.log(`  ${r.key} \u00b7 ${r.type} \u00b7 ${r.task} \u00b7 ${pin}`);
+    }
   }
 }
 

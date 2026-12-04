@@ -161,3 +161,65 @@ describe("pipelines restore finds an archived pipeline (#46)", () => {
     expect(apiFetch.mock.calls[0]![0]).not.toContain("status=");
   });
 });
+
+describe("pipelines show: model pins", () => {
+  afterEach(() => { apiFetch.mockReset(); vi.restoreAllMocks(); process.exitCode = 0; });
+  const detail = {
+    ...pl(7, { slug: "song", project_id: "pB" }),
+    inputs: [{ name: "song_model", type: "select", label: "m", default: "suno/v5.5", required: false }],
+    steps: [
+      { key: "get_row", type: "task", task_slug: "ptk-studio/table-get-row-task", inputs: { table_id: "t" } },
+      { key: "generate_script", type: "task", task_slug: "ptk-studio/text-generator-task", inputs: { model: "openrouter/openai/gpt-6-luna" } },
+      { key: "generate_song", type: "task", task_slug: "ptk-studio/song-creator-task", inputs: { song_model: "{{pipeline.inputs.song_model}}" } },
+    ],
+  };
+  const mockProject = () => apiFetch
+    .mockResolvedValueOnce(json({ pipelines: [pl(7, { slug: "song", project_id: "pB" })], total: 1 }))
+    .mockResolvedValueOnce(json(detail));
+
+  it("with --project the pipeline is found, and each step prints key, type, task, pin", async () => {
+    mockProject();
+    const lines = out();
+    await showPipeline("song", { project: "pB" });
+    expect(String(apiFetch.mock.calls[0][0])).toContain("projectId=pB");
+    expect(lines).toContain("  generate_script · task · ptk-studio/text-generator-task · openrouter/openai/gpt-6-luna");
+    expect(lines).toContain("  get_row · task · ptk-studio/table-get-row-task · -");
+  });
+
+  it("without --project the same slug is not found", async () => {
+    apiFetch.mockResolvedValueOnce(json({ pipelines: [pl(1)], total: 1 }));
+    const e = errs();
+    await showPipeline("song");
+    expect(e[0]).toBe('Error: No pipeline found with slug "song".');
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("a template pin is shown as is, with the input's default", async () => {
+    mockProject();
+    const lines = out();
+    await showPipeline("song", { project: "pB" });
+    expect(lines).toContain('  generate_song · task · ptk-studio/song-creator-task · {{pipeline.inputs.song_model}} (default: "suno/v5.5")');
+  });
+
+  it("--json prints [{key, type, task, model, model_default}] and only that", async () => {
+    mockProject();
+    const lines = out();
+    await showPipeline("song", { project: "pB", json: true });
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0])).toEqual([
+      { key: "get_row", type: "task", task: "ptk-studio/table-get-row-task", model: null, model_default: null },
+      { key: "generate_script", type: "task", task: "ptk-studio/text-generator-task", model: "openrouter/openai/gpt-6-luna", model_default: null },
+      { key: "generate_song", type: "task", task: "ptk-studio/song-creator-task", model: "{{pipeline.inputs.song_model}}", model_default: "suno/v5.5" },
+    ]);
+  });
+
+  it("start --project looks the slug up in that project", async () => {
+    apiFetch
+      .mockResolvedValueOnce(json({ pipelines: [pl(7, { slug: "song" })], total: 1 }))
+      .mockResolvedValueOnce(json({ ...detail, inputs: [] }))
+      .mockResolvedValueOnce(json({ id: "r1", name: "n", status: "running", project_id: "pB" }));
+    out();
+    await startPipelineRun("song", { project: "pB", param: [] });
+    expect(String(apiFetch.mock.calls[0][0])).toContain("projectId=pB");
+  });
+});
