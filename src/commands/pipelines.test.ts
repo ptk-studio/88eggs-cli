@@ -311,6 +311,27 @@ describe("maskInputs", () => {
     });
   });
 
+  it("masks camelCase and separated secret names", () => {
+    expect(maskInputs({ sessionToken: "x", accessToken: "x", clientSecret: "x", apiKey: "x", refreshToken: "x" })).toEqual({
+      sessionToken: "***masked***",
+      accessToken: "***masked***",
+      clientSecret: "***masked***",
+      apiKey: "***masked***",
+      refreshToken: "***masked***",
+    });
+    expect(maskInputs({ "API-KEY": "x", user_credentials: "x", bearerValue: "x", cookies: "x" })).toEqual({
+      "API-KEY": "***masked***",
+      user_credentials: "***masked***",
+      bearerValue: "***masked***",
+      cookies: "***masked***",
+    });
+  });
+
+  it("does not mask keywords, monkey, author, or description by name", () => {
+    const inputs = { keywords: "a", monkey: "b", author: "c", description: "d" };
+    expect(maskInputs(inputs)).toEqual(inputs);
+  });
+
   it("masks by value prefix and PEM block", () => {
     expect(maskInputs({ a: "sk_live_x", b: "Bearer x", c: "-----BEGIN PRIVATE KEY-----\nxx" })).toEqual({
       a: "***masked***",

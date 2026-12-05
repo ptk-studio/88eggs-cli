@@ -166,6 +166,19 @@ const SECRET_NAME = /(^|_)(key|token|secret|password|passwd|auth|authorization|b
 const SECRET_PREFIX = /^(sk_|sk-|rk_|pk_live_|whsec_|fk_|npm_|ghp_|gho_|github_pat_|xox|AIza|Bearer )/;
 const TEMPLATE = /^\{\{[\s\S]*\}\}$/;
 
+const SECRET_WORD = /^(keys?|tokens?|secrets?|passwd|password|auth|authorization|bearer|cookies?|credentials?)$/;
+
+// Words of an input name: split on _, -, spaces and lower-to-Upper case changes (sessionToken -> session, token).
+function nameIsSecret(name: string): boolean {
+  if (SECRET_NAME.test(name)) return true;
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .split(/[_\-\s]+/)
+    .filter(Boolean)
+    .map((word) => word.toLowerCase());
+  return words.some((word, i) => SECRET_WORD.test(word) || (word === "api" && words[i + 1] === "key"));
+}
+
 function looksSecret(value: string): boolean {
   const text = value.trimStart();
   return SECRET_PREFIX.test(text) || text.includes("-----BEGIN");
@@ -174,7 +187,7 @@ function looksSecret(value: string): boolean {
 function maskValue(name: string | undefined, value: unknown): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === "string" && TEMPLATE.test(value.trim())) return value;
-  if (name !== undefined && SECRET_NAME.test(name)) return MASKED;
+  if (name !== undefined && nameIsSecret(name)) return MASKED;
   if (typeof value === "string") return looksSecret(value) ? MASKED : value;
   if (Array.isArray(value)) return value.map((item) => maskValue(undefined, item));
   if (typeof value === "object") return maskInputs(value as Record<string, unknown>);
