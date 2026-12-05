@@ -6,7 +6,7 @@ import { apiFetch, handleApiResponse } from "../lib/api.js";
 // output, ids straight off the API. The tree is keyed in PATH space: `path` is
 // a unique slug (^[a-zA-Z0-9._-]+$) per project, `parent_path` is the parent note's
 // `path` (empty = top-level). See 88eggs-backend
-// features/completed/260724190000-feature-backend-notes.md.
+// 88eggs-backend/docs/product/features/completed/260724190000-feature-backend-notes.md.
 
 type Note = {
   id: string;
