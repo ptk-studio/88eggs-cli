@@ -154,6 +154,33 @@ npm link   # makes the `88eggs` command available globally
 88eggs messages list | read <messageId>
 ```
 
+## Data tables
+
+`88eggs data-tables create` and `88eggs data-tables update` take repeatable `--column <spec>` flags using the syntax `key:type[:label]`:
+
+- **`key`** (required) — column key used in `--cell key=value` when adding or updating rows.
+- **`type`** (required) — one of `text`, `textarea`, `number`, `boolean`, or `asset`.
+- **`label`** (optional) — display label. If omitted or blank, it defaults to `key`. Because `label` is last, it may contain colons (for example, `a:text:x:y` sets label to `x:y`).
+- Surrounding whitespace around `key`, `type`, and `label` is trimmed.
+- Built-in `Id` and `status` columns are always included automatically (`status` is set with `--status` on `rows add`/`rows update`, not as a `--column`).
+- On `data-tables update`, passing `--column` replaces the table's existing columns.
+
+Examples:
+
+```bash
+# Create a table (omitted label defaults to key; extra colons stay in label)
+88eggs data-tables create "Video Ideas" --project prj_123 \
+  --column title:text \
+  --column 'script:textarea:Script: Draft' \
+  --column approved:boolean:Approved
+
+# Replace columns on an existing table
+88eggs data-tables update tbl_123 \
+  --column title:text:Title \
+  --column count:number \
+  --column 'cover:asset:Cover: 16:9'
+```
+
 ## Using this with an agent
 
 Install [`88eggs-skills`](https://github.com/ptk-studio/88eggs-skills)
