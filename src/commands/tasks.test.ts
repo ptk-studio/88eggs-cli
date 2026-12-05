@@ -40,7 +40,9 @@ describe("tasks start", () => {
       throw new Error("unexpected " + path);
     });
     await startTask("ptk-studio/x", { project: "p1", param: ["title=Big Sur"] });
-    const runCall = apiFetch.mock.calls.find((c) => c[0] === "/tasks/t1/task-runs")!;
+    const runCall = apiFetch.mock.calls.find((c) => c[0] === "/tasks/t1/task-runs");
+    expect(runCall).toBeDefined();
+    if (!runCall) throw new Error("expected /tasks/t1/task-runs call");
     expect(JSON.parse(String((runCall[1] as RequestInit).body)).inputs).toEqual({ title: "Big Sur", layout: "reflow" });
   });
 });
