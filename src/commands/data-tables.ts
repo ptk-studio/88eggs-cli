@@ -66,6 +66,20 @@ function parseCells(pairs: string[]): Record<string, string> {
   return cells;
 }
 
+// The table's declared (data) column keys. Undefined when the table fetch failed.
+async function declaredColumnKeys(tableId: string): Promise<Set<string> | undefined> {
+  const t = await handleApiResponse<DataTable>(apiFetch(`/data-tables/${tableId}`));
+  if (!t) return undefined;
+  return new Set((t.columns ?? []).map((c) => c.key));
+}
+
+// A declared data column is stored under `_data.<key>`; physical columns and
+// keys already prefixed with `_data.` are sent unchanged.
+function dataKey(key: string, declared: Set<string>): string {
+  if (key === "status" || key.startsWith("_data.") || !declared.has(key)) return key;
+  return `_data.${key}`;
+}
+
 export async function listDataTables(options: {
   project?: string;
   archived?: boolean;
@@ -178,10 +192,16 @@ export async function listRows(
   tableId: string,
   options: { column?: string; value?: string; page?: string; limit?: string },
 ): Promise<void> {
+  let column = options.column;
+  if (column !== undefined) {
+    const declared = await declaredColumnKeys(tableId);
+    if (!declared) return;
+    column = dataKey(column, declared);
+  }
   const params = new URLSearchParams(
-    query({ column: options.column, value: options.value, page: options.page, limit: options.limit }).slice(1),
+    query({ column, value: options.value, page: options.page, limit: options.limit }).slice(1),
   );
-  if (options.column !== undefined && options.value === "") params.set("value", "");
+  if (column !== undefined && options.value === "") params.set("value", "");
   const qs = params.toString();
   const body = await handleApiResponse<{ rows: Row[] }>(
     apiFetch(`/data-tables/${tableId}/rows${qs ? `?${qs}` : ""}`),
@@ -209,18 +229,23 @@ export async function showRow(tableId: string, rowId: string): Promise<void> {
   }
 }
 
-function cellsBody(
+async function cellsBody(
+  tableId: string,
   cell: string[],
   status?: string,
-): { ok: true; data: Record<string, string> } | { ok: false } {
-  let data: Record<string, string>;
+): Promise<{ ok: true; data: Record<string, string> } | { ok: false }> {
+  let cells: Record<string, string>;
   try {
-    data = parseCells(cell);
+    cells = parseCells(cell);
   } catch (error) {
     console.error(error instanceof Error ? `Error: ${error.message}` : "Error: invalid --cell.");
     process.exitCode = 1;
     return { ok: false };
   }
+  const declared = cell.length > 0 ? await declaredColumnKeys(tableId) : new Set<string>();
+  if (!declared) return { ok: false };
+  const data: Record<string, string> = {};
+  for (const [key, value] of Object.entries(cells)) data[dataKey(key, declared)] = value;
   // `status` is a first-class column, set via --status (not a --cell).
   if (status !== undefined) data.status = status;
   return { ok: true, data };
@@ -230,7 +255,7 @@ export async function addRow(
   tableId: string,
   options: { cell: string[]; status?: string },
 ): Promise<void> {
-  const built = cellsBody(options.cell, options.status);
+  const built = await cellsBody(tableId, options.cell, options.status);
   if (!built.ok) return;
   const r = await handleApiResponse<Row>(
     apiFetch(`/data-tables/${tableId}/rows`, {
@@ -247,7 +272,7 @@ export async function updateRow(
   rowId: string,
   options: { cell: string[]; status?: string },
 ): Promise<void> {
-  const built = cellsBody(options.cell, options.status);
+  const built = await cellsBody(tableId, options.cell, options.status);
   if (!built.ok) return;
   if (Object.keys(built.data).length === 0) {
     console.error("Error: nothing to update -- pass --cell key=value and/or --status.");
