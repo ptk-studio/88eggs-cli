@@ -1,5 +1,51 @@
-import { describe, expect, it } from "vitest";
-import { parseColumns } from "./data-tables.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const apiFetch = vi.fn();
+vi.mock("../lib/api.js", async () => {
+  const actual = await vi.importActual<typeof import("../lib/api.js")>("../lib/api.js");
+  return { ...actual, apiFetch: (...args: unknown[]) => apiFetch(...args) };
+});
+
+const { listRows, parseColumns } = await import("./data-tables.js");
+
+function json(body: unknown) {
+  return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+}
+
+describe("rows list query string", () => {
+  afterEach(() => {
+    apiFetch.mockReset();
+    vi.restoreAllMocks();
+    process.exitCode = 0;
+  });
+
+  async function requestedPath(options: Parameters<typeof listRows>[1]): Promise<string> {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    apiFetch.mockImplementation(() => json({ rows: [] }));
+    await listRows("tbl1", options);
+    return String(apiFetch.mock.calls[0][0]);
+  }
+
+  it("sends an empty value when --column is given with --value \"\"", async () => {
+    expect(await requestedPath({ column: "status", value: "" })).toBe(
+      "/data-tables/tbl1/rows?column=status&value=",
+    );
+  });
+
+  it("encodes a non-empty value when --column is given", async () => {
+    expect(await requestedPath({ column: "title", value: "a b" })).toBe(
+      "/data-tables/tbl1/rows?column=title&value=a+b",
+    );
+  });
+
+  it("sends no value when neither --column nor --value is given", async () => {
+    expect(await requestedPath({ page: "2" })).toBe("/data-tables/tbl1/rows?page=2");
+  });
+
+  it("keeps sending a non-empty --value without --column, as before", async () => {
+    expect(await requestedPath({ value: "x" })).toBe("/data-tables/tbl1/rows?value=x");
+  });
+});
 
 describe("parseColumns", () => {
   it("defaults label to key when omitted or blank", () => {
