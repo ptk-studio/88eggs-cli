@@ -5,7 +5,7 @@ vi.mock("../lib/api.js", async () => {
   const actual = await vi.importActual<typeof import("../lib/api.js")>("../lib/api.js");
   return { ...actual, apiFetch: (...args: unknown[]) => apiFetch(...args) };
 });
-const { showPipeline, startPipelineRun, clonePipeline, archivePipeline, restorePipeline } = await import("./pipelines.js");
+const { maskInputs, showPipeline, startPipelineRun, clonePipeline, archivePipeline, restorePipeline } = await import("./pipelines.js");
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const pl = (n: number, over: Record<string, unknown> = {}) => ({ id: `id${n}`, slug: `slug-${n}`, name: `Pipeline ${n}`, description: "d", project_id: "p1", created_at: "2026-11-19", ...over });
@@ -223,5 +223,116 @@ describe("pipelines show: model pins", () => {
     out();
     await startPipelineRun("song", { project: "pB", param: [] });
     expect(String(apiFetch.mock.calls[0][0])).toContain("projectId=pB");
+  });
+});
+
+describe("pipelines show --inputs", () => {
+  afterEach(() => { apiFetch.mockReset(); vi.restoreAllMocks(); process.exitCode = 0; });
+  const detail = {
+    ...pl(8, { slug: "pub", project_id: "pC" }),
+    inputs: [{ name: "title", type: "text", label: "t", default: "", required: false }],
+    steps: [
+      { key: "write", type: "task", task_slug: "ptk-studio/text-generator-task", inputs: { model: "openrouter/x", prompt: "one line" } },
+      { key: "post", type: "task", task_slug: "ptk-studio/post-task", inputs: { body: "line one\nline two", count: 3, api_key: "sk_live_abc", tags: ["a", "b"] } },
+      { key: "empty", type: "task", task_slug: "ptk-studio/noop-task", inputs: {} },
+    ],
+  };
+  const mockDetail = () => apiFetch
+    .mockResolvedValueOnce(json({ pipelines: [pl(8, { slug: "pub", project_id: "pC" })], total: 1 }))
+    .mockResolvedValueOnce(json(detail));
+
+  it("prints each step's inputs: single line, multi-line indented, non-string as JSON, no inputs", async () => {
+    mockDetail();
+    const lines = out();
+    await showPipeline("pub", { project: "pC", inputs: true });
+    expect(lines).toContain("write · task · ptk-studio/text-generator-task");
+    expect(lines).toContain("  model: openrouter/x");
+    expect(lines).toContain("  prompt: one line");
+    expect(lines).toContain("post · task · ptk-studio/post-task");
+    expect(lines).toContain("  body: |");
+    expect(lines).toContain("    line one");
+    expect(lines).toContain("    line two");
+    expect(lines).toContain("  count: 3");
+    expect(lines).toContain('  tags: ["a","b"]');
+    expect(lines).toContain("empty · task · ptk-studio/noop-task");
+    expect(lines).toContain("  (no inputs)");
+  });
+
+  it("masks a secret-looking input in text output", async () => {
+    mockDetail();
+    const lines = out();
+    await showPipeline("pub", { project: "pC", inputs: true });
+    expect(lines).toContain("  api_key: ***masked***");
+    expect(lines.join("\n")).not.toContain("sk_live_abc");
+  });
+
+  it("--step prints only that step", async () => {
+    mockDetail();
+    const lines = out();
+    await showPipeline("pub", { project: "pC", inputs: true, step: "write" });
+    expect(lines.some((l) => l.startsWith("post"))).toBe(false);
+    expect(lines).toContain("write · task · ptk-studio/text-generator-task");
+  });
+
+  it("an unknown --step exits 1 and lists the step keys", async () => {
+    mockDetail();
+    out();
+    const e = errs();
+    await showPipeline("pub", { project: "pC", inputs: true, step: "nope" });
+    expect(e[0]).toBe('Error: No step "nope" in this pipeline. Step keys: write, post, empty.');
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("--step without --inputs is refused before any request", async () => {
+    const e = errs();
+    await showPipeline("pub", { step: "write" });
+    expect(e[0]).toBe("Error: --step needs --inputs.");
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("--json prints [{key, type, task, inputs}] with the stored inputs (masked only where secret)", async () => {
+    mockDetail();
+    const lines = out();
+    await showPipeline("pub", { project: "pC", inputs: true, json: true, step: "write" });
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0])).toEqual([
+      { key: "write", type: "task", task: "ptk-studio/text-generator-task", inputs: { model: "openrouter/x", prompt: "one line" } },
+    ]);
+  });
+});
+
+describe("maskInputs", () => {
+  it("masks by input name", () => {
+    expect(maskInputs({ api_key: "x", YOUTUBE_TOKEN: "x", client_secret: "x" })).toEqual({
+      api_key: "***masked***",
+      YOUTUBE_TOKEN: "***masked***",
+      client_secret: "***masked***",
+    });
+  });
+
+  it("masks by value prefix and PEM block", () => {
+    expect(maskInputs({ a: "sk_live_x", b: "Bearer x", c: "-----BEGIN PRIVATE KEY-----\nxx" })).toEqual({
+      a: "***masked***",
+      b: "***masked***",
+      c: "***masked***",
+    });
+  });
+
+  it("masks nested objects and arrays", () => {
+    expect(maskInputs({ cfg: { password: "p", list: ["ghp_abc", "ok"] } })).toEqual({
+      cfg: { password: "***masked***", list: ["***masked***", "ok"] },
+    });
+  });
+
+  it("does not mask model, description, keywords, monkey, or a template", () => {
+    const inputs = {
+      model: "openrouter/x",
+      description: "hello",
+      keywords: "a, b",
+      monkey: "banana",
+      song_title: "{{pipeline.inputs.api_key}}",
+    };
+    expect(maskInputs(inputs)).toEqual(inputs);
   });
 });

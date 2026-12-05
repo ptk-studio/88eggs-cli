@@ -310,8 +310,13 @@ pipelines
   .description("Show one pipeline's detail, parameter spec and each step's model pin")
   .allowUnknownOption()
   .option("--project <projectId>", "needed when the slug is in more than one project; also finds Builders/Offers pipelines")
-  .option("--json", "print only the steps: [{key, type, task, model, model_default}]")
-  .action((slug: string, options: { project?: string; json?: boolean }) => showPipeline(slug, options));
+  .option("--json", "print only the steps: [{key, type, task, model, model_default}] (with --inputs: [{key, type, task, inputs}])")
+  .option("--inputs", "print each step's inputs (secret-looking values masked)")
+  .option("--step <key>", "with --inputs: only this step")
+  .action(
+    (slug: string, options: { project?: string; json?: boolean; inputs?: boolean; step?: string }) =>
+      showPipeline(slug, options),
+  );
 
 pipelines
   .command("start <slug>")
