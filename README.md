@@ -1,5 +1,7 @@
 # 88eggs-cli
 
+**Docs:** the 88eggs product, design, engineering and support docs live in [88eggs-backend/docs/README.md](https://github.com/ptk-studio/88eggs-backend/blob/main/docs/README.md).
+
 CLI for 88eggs. Signs in with your 88eggs username (or email) and
 password (the same ones you use on app.88eggs.com) and talks to the
 88eggs API (`https://api.88eggs.com`) on your behalf. (`88eggs-frontend`/`88eggs-backend` are private repos, not

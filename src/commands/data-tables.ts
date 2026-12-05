@@ -3,8 +3,8 @@ import { apiFetch, handleApiResponse } from "../lib/api.js";
 // Data Tables: project-scoped user-defined tables (advisory column schema +
 // string-only cells; `status` is a physical column, not a cell). Mirrors the
 // tasks/pipelines command style -- plain-line output, ids straight
-// off the API. See 88eggs-backend/docs/TASK_DEFINITIONS.md's data-table tasks
-// and features/completed/260713090000-feature-backend-data-tables.md.
+// off the API. See 88eggs-backend/docs/eng/architecture/task_definitions.md's data-table tasks
+// and 88eggs-backend/docs/product/features/completed/260713090000-feature-backend-data-tables.md.
 
 const COLUMN_TYPES = ["text", "textarea", "number", "boolean", "asset"] as const;
 type ColumnType = (typeof COLUMN_TYPES)[number];
