@@ -159,6 +159,7 @@ npm link   # makes the `88eggs` command available globally
 `88eggs data-tables create` and `88eggs data-tables update` take repeatable `--column <spec>` flags using the syntax `key:type[:label]`:
 
 - **`key`** (required) — column key used in `--cell key=value` when adding or updating rows.
+- A `--cell key=value` (on `rows add`/`rows update`) or `rows list --column <key>` whose key is a declared column is sent as `_data.<key>`. Keys already starting with `_data.`, `status`, and undeclared built-in names such as `priority` are sent unchanged.
 - **`type`** (required) — one of `text`, `textarea`, `number`, `boolean`, or `asset`.
 - **`label`** (optional) — display label. If omitted or blank, it defaults to `key`. Because `label` is last, it may contain colons (for example, `a:text:x:y` sets label to `x:y`).
 - Surrounding whitespace around `key`, `type`, and `label` is trimmed.

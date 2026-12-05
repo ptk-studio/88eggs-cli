@@ -641,7 +641,7 @@ rows
   .command("list <tableId>")
   .description("List rows (newest first), optionally filtered by one column")
   .allowUnknownOption()
-  .option("--column <key>", "column to filter on (use status for the status column)")
+  .option("--column <key>", "column to filter on (declared data column keys are mapped to _data.<key>; use status for the status column)")
   .option("--value <value>", "value to match (empty string matches no-status rows)")
   .option("--page <page>", "page number")
   .option("--limit <limit>", "page size")
@@ -664,7 +664,7 @@ rows
   .allowUnknownOption()
   .option(
     "--cell <keyValue>",
-    'a "key=value" cell, repeatable',
+    'a "key=value" cell, repeatable; a declared column key is stored as _data.<key>',
     (value: string, previous: string[]) => [...previous, value],
     [] as string[],
   )
@@ -679,7 +679,7 @@ rows
   .allowUnknownOption()
   .option(
     "--cell <keyValue>",
-    'a "key=value" cell, repeatable',
+    'a "key=value" cell, repeatable; a declared column key is stored as _data.<key>',
     (value: string, previous: string[]) => [...previous, value],
     [] as string[],
   )
