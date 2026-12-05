@@ -1,4 +1,5 @@
 import { apiFetch, handleApiResponse } from "../lib/api.js";
+import { query } from "../lib/query.js";
 
 // Data Tables: project-scoped user-defined tables (advisory column schema +
 // string-only cells; `status` is a physical column, not a cell). Mirrors the
@@ -63,15 +64,6 @@ function parseCells(pairs: string[]): Record<string, string> {
     cells[pair.slice(0, i)] = pair.slice(i + 1);
   }
   return cells;
-}
-
-function query(params: Record<string, string | undefined>): string {
-  const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== "") q.set(k, v);
-  }
-  const s = q.toString();
-  return s ? `?${s}` : "";
 }
 
 export async function listDataTables(options: {

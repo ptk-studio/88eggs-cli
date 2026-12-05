@@ -1,4 +1,5 @@
 import { apiFetch, handleApiResponse } from "../lib/api.js";
+import { query } from "../lib/query.js";
 
 type Template = {
   id: string;
@@ -7,13 +8,6 @@ type Template = {
   type: string;
   created_at: string;
 };
-
-function query(params: Record<string, string | undefined>): string {
-  const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
-  const s = q.toString();
-  return s ? `?${s}` : "";
-}
 
 export async function listTemplates(options: {
   type?: string;
