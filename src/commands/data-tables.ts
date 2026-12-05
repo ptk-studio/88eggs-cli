@@ -178,10 +178,13 @@ export async function listRows(
   tableId: string,
   options: { column?: string; value?: string; page?: string; limit?: string },
 ): Promise<void> {
+  const params = new URLSearchParams(
+    query({ column: options.column, value: options.value, page: options.page, limit: options.limit }).slice(1),
+  );
+  if (options.column !== undefined && options.value === "") params.set("value", "");
+  const qs = params.toString();
   const body = await handleApiResponse<{ rows: Row[] }>(
-    apiFetch(
-      `/data-tables/${tableId}/rows${query({ column: options.column, value: options.value, page: options.page, limit: options.limit })}`,
-    ),
+    apiFetch(`/data-tables/${tableId}/rows${qs ? `?${qs}` : ""}`),
   );
   if (!body) return;
   if (body.rows.length === 0) {
