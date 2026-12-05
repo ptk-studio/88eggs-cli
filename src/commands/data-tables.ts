@@ -33,7 +33,7 @@ type Row = {
 
 // `--column key:type[:label]` -> { key, label, type }. Label is optional
 // (defaults to the key) and, being last, may itself contain colons.
-function parseColumns(specs: string[]): Column[] {
+export function parseColumns(specs: string[]): Column[] {
   return specs.map((spec) => {
     const parts = spec.split(":");
     const key = (parts[0] ?? "").trim();
