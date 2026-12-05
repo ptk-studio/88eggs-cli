@@ -73,7 +73,7 @@ async function resolveSet(ref: string, project?: string): Promise<SetSummary | n
   const byId = all.find((s) => s.id === ref);
   if (byId) return byId;
   const bySlug = all.filter((s) => s.slug === ref);
-  if (bySlug.length === 1) return bySlug[0]!;
+  if (bySlug.length === 1 && bySlug[0] !== undefined) return bySlug[0];
   if (bySlug.length > 1) {
     return fail(`The slug "${ref}" is in ${bySlug.length} projects (${bySlug.map((s) => s.project_id).join(", ")}). Add --project <projectId>.`);
   }

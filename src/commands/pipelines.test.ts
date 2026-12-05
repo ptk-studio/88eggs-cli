@@ -140,9 +140,11 @@ describe("pipelines restore finds an archived pipeline (#46)", () => {
     apiFetch.mockImplementation(backend([pl(7)]));
     await restorePipeline("slug-7");
     expect(lines).toEqual(['Restored pipeline "Pipeline 7".']);
-    const patch = apiFetch.mock.calls.find((c) => c[1]?.method === "PATCH")!;
+    const patch = apiFetch.mock.calls.find((c) => c[1]?.method === "PATCH");
+    expect(patch).toBeDefined();
+    if (!patch) throw new Error("expected PATCH call");
     expect(JSON.parse(patch[1].body)).toEqual({ status: "active" });
-    expect(apiFetch.mock.calls[0]![0]).toContain("status=archived");
+    expect(apiFetch.mock.calls[0]?.[0]).toContain("status=archived");
   });
 
   it("restore of a slug that is not archived says so and writes nothing", async () => {
@@ -158,7 +160,7 @@ describe("pipelines restore finds an archived pipeline (#46)", () => {
     out();
     apiFetch.mockImplementation(backend([], [pl(7)]));
     await archivePipeline("slug-7");
-    expect(apiFetch.mock.calls[0]![0]).not.toContain("status=");
+    expect(apiFetch.mock.calls[0]?.[0]).not.toContain("status=");
   });
 });
 
