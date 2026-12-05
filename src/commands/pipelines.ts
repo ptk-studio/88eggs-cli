@@ -161,15 +161,81 @@ export function modelPins(pipeline: PipelineDetail): PinRow[] {
   });
 }
 
-export async function showPipeline(slug: string, options: { project?: string; json?: boolean } = {}): Promise<void> {
-  const pipeline = await resolvePipelineBySlug(slug, options.project);
-  if (!pipeline) {
-    return;
+const MASKED = "***masked***";
+const SECRET_NAME = /(^|_)(key|token|secret|password|passwd|auth|authorization|bearer|cookie|credential)s?($|_)|api_?key/i;
+const SECRET_PREFIX = /^(sk_|sk-|rk_|pk_live_|whsec_|fk_|npm_|ghp_|gho_|github_pat_|xox|AIza|Bearer )/;
+const TEMPLATE = /^\{\{[\s\S]*\}\}$/;
+
+const SECRET_WORD = /^(keys?|tokens?|secrets?|passwd|password|auth|authorization|bearer|cookies?|credentials?)$/;
+
+// Words of an input name: split on _, -, spaces and lower-to-Upper case changes (sessionToken -> session, token).
+function nameIsSecret(name: string): boolean {
+  if (SECRET_NAME.test(name)) return true;
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .split(/[_\-\s]+/)
+    .filter(Boolean)
+    .map((word) => word.toLowerCase());
+  return words.some((word, i) => SECRET_WORD.test(word) || (word === "api" && words[i + 1] === "key"));
+}
+
+function looksSecret(value: string): boolean {
+  const text = value.trimStart();
+  return SECRET_PREFIX.test(text) || text.includes("-----BEGIN");
+}
+
+function maskValue(name: string | undefined, value: unknown): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === "string" && TEMPLATE.test(value.trim())) return value;
+  if (name !== undefined && nameIsSecret(name)) return MASKED;
+  if (typeof value === "string") return looksSecret(value) ? MASKED : value;
+  if (Array.isArray(value)) return value.map((item) => maskValue(undefined, item));
+  if (typeof value === "object") return maskInputs(value as Record<string, unknown>);
+  return value;
+}
+
+// Secret-looking inputs (by name or by value) become "***masked***", at any depth. Template values are kept.
+export function maskInputs(inputs: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(inputs).map(([name, value]) => [name, maskValue(name, value)]));
+}
+
+function selectSteps(pipeline: PipelineDetail, stepKey?: string): PipelineStep[] | null {
+  const steps = pipeline.steps ?? [];
+  if (stepKey === undefined) {
+    return steps;
   }
-  if (options.json) {
-    console.log(JSON.stringify(modelPins(pipeline), null, 2));
-    return;
+  const found = steps.filter((step) => step.key === stepKey);
+  if (found.length === 0) {
+    console.error(`Error: No step "${stepKey}" in this pipeline. Step keys: ${steps.map((step) => step.key).join(", ") || "(none)"}.`);
+    process.exitCode = 1;
+    return null;
   }
+  return found;
+}
+
+function printStepInputs(steps: PipelineStep[]): void {
+  for (const step of steps) {
+    console.log(`${step.key} \u00b7 ${step.type ?? "-"} \u00b7 ${step.task_slug ?? step.workflow_slug ?? "-"}`);
+    const entries = Object.entries(maskInputs(step.inputs ?? {}));
+    if (entries.length === 0) {
+      console.log("  (no inputs)");
+    }
+    for (const [name, value] of entries) {
+      if (typeof value === "string" && value.includes("\n")) {
+        console.log(`  ${name}: |`);
+        for (const line of value.split("\n")) {
+          console.log(`    ${line}`);
+        }
+      } else if (typeof value === "string") {
+        console.log(`  ${name}: ${value}`);
+      } else {
+        console.log(`  ${name}: ${JSON.stringify(value)}`);
+      }
+    }
+  }
+}
+
+function printDetail(pipeline: PipelineDetail): void {
   console.log(`${pipeline.name} (${pipeline.slug})`);
   console.log(pipeline.description);
   console.log("Parameters:");
@@ -182,6 +248,50 @@ export async function showPipeline(slug: string, options: { project?: string; js
       `  --param ${param.name}=<value>  (${param.type}${required}, default: ${JSON.stringify(param.default)})${options}`,
     );
   }
+}
+
+export async function showPipeline(
+  slug: string,
+  options: { project?: string; json?: boolean; inputs?: boolean; step?: string } = {},
+): Promise<void> {
+  if (options.step !== undefined && !options.inputs) {
+    console.error("Error: --step needs --inputs.");
+    process.exitCode = 1;
+    return;
+  }
+  const pipeline = await resolvePipelineBySlug(slug, options.project);
+  if (!pipeline) {
+    return;
+  }
+  if (options.inputs) {
+    const steps = selectSteps(pipeline, options.step);
+    if (!steps) {
+      return;
+    }
+    if (options.json) {
+      console.log(
+        JSON.stringify(
+          steps.map((step) => ({
+            key: step.key,
+            type: step.type ?? null,
+            task: step.task_slug ?? step.workflow_slug ?? null,
+            inputs: maskInputs(step.inputs ?? {}),
+          })),
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+    printDetail(pipeline);
+    printStepInputs(steps);
+    return;
+  }
+  if (options.json) {
+    console.log(JSON.stringify(modelPins(pipeline), null, 2));
+    return;
+  }
+  printDetail(pipeline);
   const rows = modelPins(pipeline);
   if (rows.length > 0) {
     console.log("Steps (step key \u00b7 type \u00b7 task \u00b7 model pin):");
