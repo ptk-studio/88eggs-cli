@@ -284,8 +284,12 @@ taskRuns
   .description("List task runs (every accessible project, or one with --project)")
   .option("--project <projectId>", "limit to one project")
   .option("--page <page>", "page number")
-  .option("--limit <limit>", "page size")
-  .action((options: { project?: string; page?: string; limit?: string }) =>
+  .option("--limit <limit>", "page size (the server caps it at 100)")
+  .option("--since <iso>", "only runs created at or after this time")
+  .option("--until <iso>", "only runs created before this time")
+  .option("--all", "walk every page until the total is reached")
+  .option("--json", "print the rows as JSON, with task_slug, pipeline, step key, error and input_models (model inputs only)")
+  .action((options: { project?: string; page?: string; limit?: string; since?: string; until?: string; all?: boolean; json?: boolean }) =>
     listTaskRuns(options),
   );
 
@@ -303,7 +307,11 @@ pipelines
   .command("list")
   .description("List the pipeline catalog (every accessible project, or one with --project)")
   .option("--project <projectId>", "limit to one project")
-  .action((options: { project?: string }) => listPipelines(options));
+  .option("--page <page>", "page number")
+  .option("--limit <limit>", "page size")
+  .option("--all", "walk every page until the total is reached")
+  .option("--json", "print the rows as JSON")
+  .action((options: { project?: string; page?: string; limit?: string; all?: boolean; json?: boolean }) => listPipelines(options));
 
 pipelines
   .command("show <slug>")
@@ -963,8 +971,9 @@ pipelineSets
   .command("show <idOrSlug>")
   .description("Show a set: steps, inputs, ceiling, estimated cost and whether it validates")
   .option("--project <projectId>", "needed when the slug is in more than one project")
+  .option("--published", "instead: the model each step of the published snapshot runs (with --json: rows; model values only)")
   .option("--json", "print JSON")
-  .action((ref: string, options: { project?: string; json?: boolean }) => showPipelineSet(ref, options));
+  .action((ref: string, options: { project?: string; json?: boolean; published?: boolean }) => showPipelineSet(ref, options));
 pipelineSets
   .command("validate <idOrSlug>")
   .description("Check that a set validates now (exit code 1 when it does not)")

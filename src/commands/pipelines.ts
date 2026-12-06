@@ -120,25 +120,47 @@ async function resolvePipelineBySlug(
   );
 }
 
+// The default output names the page and the total, so a cut can never go unnoticed (#44 had the same bug for `show`).
+// --all walks every page (100 a page) and stops at `total`.
 export async function listPipelines(
-  options: { project?: string } = {},
+  options: { project?: string; page?: string; limit?: string; all?: boolean; json?: boolean } = {},
 ): Promise<void> {
-  const query = options.project
-    ? `?projectId=${encodeURIComponent(options.project)}`
-    : "";
-  const body = await handleApiResponse<{ pipelines: PipelineSummary[] }>(
-    apiFetch(`/pipelines${query}`),
-  );
-  if (!body) {
+  const build = (page: string | undefined, limit: string | undefined): string => {
+    const params = new URLSearchParams();
+    if (options.project) params.set("projectId", options.project);
+    if (page) params.set("page", page);
+    if (limit) params.set("limit", limit);
+    return params.toString() ? `/pipelines?${params.toString()}` : "/pipelines";
+  };
+  type Body = { pipelines: PipelineSummary[]; page?: number; limit?: number; total?: number };
+  let rows: PipelineSummary[] = [];
+  let last: Body | null = null;
+  if (options.all) {
+    for (let page = 1; ; page++) {
+      const body = await handleApiResponse<Body>(apiFetch(build(String(page), "100")));
+      if (!body) return;
+      last = body;
+      rows = rows.concat(body.pipelines);
+      if (body.pipelines.length === 0 || body.total === undefined || rows.length >= body.total) break;
+    }
+  } else {
+    last = await handleApiResponse<Body>(apiFetch(build(options.page, options.limit)));
+    if (!last) return;
+    rows = last.pipelines;
+  }
+  if (options.json) {
+    console.log(JSON.stringify(rows, null, 2));
     return;
   }
-  if (body.pipelines.length === 0) {
+  if (rows.length === 0) {
     console.log("No pipelines found.");
     return;
   }
-  for (const pipeline of body.pipelines) {
+  for (const pipeline of rows) {
     console.log(`${pipeline.slug} -- ${pipeline.name} -- ${pipeline.description}`);
   }
+  if (options.all) console.log(`-- all ${rows.length} of ${last?.total ?? rows.length}`);
+  else if (last?.total !== undefined) console.log(`-- page ${last.page} (limit ${last.limit}, total ${last.total})${last.total > rows.length ? ` -- ${last.total - rows.length} more: use --all or --page` : ""}`);
 }
 
 // A step's model pin: its `model` input, else the first `*_model` input (song_model, tts_model, ...).
