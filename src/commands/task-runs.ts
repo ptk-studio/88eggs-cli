@@ -40,31 +40,60 @@ function formatTaskRunLine(taskRun: TaskRun): string {
 
 // No project -> GET /task-runs (every accessible project); with one ->
 // GET /projects/:projectId/task-runs -- same split as listAssets.
+// --json sets ?models=1 (task_slug, pipeline, step key, error, input_models: model inputs only, never prompts) and prints the rows.
+// --all walks every page (100 a page, the server's cap) and stops at `total`, so a long list is never cut without saying so.
 export async function listTaskRuns(options: {
   project?: string;
   page?: string;
   limit?: string;
+  since?: string;
+  until?: string;
+  all?: boolean;
+  json?: boolean;
 }): Promise<void> {
-  const params = new URLSearchParams();
-  if (options.page) params.set("page", options.page);
-  if (options.limit) params.set("limit", options.limit);
-  const query = params.toString() ? `?${params.toString()}` : "";
   const path = options.project ? `/projects/${options.project}/task-runs` : "/task-runs";
+  const build = (page: string | undefined, limit: string | undefined): string => {
+    const params = new URLSearchParams();
+    if (page) params.set("page", page);
+    if (limit) params.set("limit", limit);
+    if (options.since) params.set("since", options.since);
+    if (options.until) params.set("until", options.until);
+    if (options.json) params.set("models", "1");
+    return params.toString() ? `${path}?${params.toString()}` : path;
+  };
 
-  const body = await handleApiResponse<TaskRunListResponse>(apiFetch(`${path}${query}`));
-  if (!body) {
-    return;
+  let rows: TaskRun[] = [];
+  let last: TaskRunListResponse | null = null;
+  if (options.all) {
+    for (let page = 1; ; page++) {
+      const body = await handleApiResponse<TaskRunListResponse>(apiFetch(build(String(page), "100")));
+      if (!body) return;
+      last = body;
+      rows = rows.concat(body.task_runs);
+      if (body.task_runs.length === 0 || rows.length >= body.total) break;
+    }
+  } else {
+    last = await handleApiResponse<TaskRunListResponse>(apiFetch(build(options.page, options.limit)));
+    if (!last) return;
+    rows = last.task_runs;
   }
 
-  if (body.task_runs.length === 0) {
+  if (options.json) {
+    console.log(JSON.stringify(rows, null, 2));
+    return;
+  }
+  if (rows.length === 0) {
     console.log("No task runs found.");
     return;
   }
-
-  for (const taskRun of body.task_runs) {
+  for (const taskRun of rows) {
     console.log(formatTaskRunLine(taskRun));
   }
-  console.log(`-- page ${body.page} (limit ${body.limit}, total ${body.total})`);
+  console.log(
+    options.all
+      ? `-- all ${rows.length} of ${last?.total ?? rows.length}`
+      : `-- page ${last?.page} (limit ${last?.limit}, total ${last?.total})`,
+  );
 }
 
 export async function taskRunStatus(taskRunId: string): Promise<void> {

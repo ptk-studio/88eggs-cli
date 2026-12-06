@@ -117,7 +117,26 @@ function printValidation(v: SetDetail["validation"]): void {
   for (const e of v.errors) console.log(`  - ${e.path}: ${e.message}`);
 }
 
-export async function showPipelineSet(ref: string, options: { project?: string; json?: boolean }): Promise<void> {
+type PublishedModelRow = { published_version: number | null; step: string | null; child_pipeline: string | null; step_key: string | null; task: string | null; model: string | null };
+
+// --published: the model each step of the PUBLISHED snapshot runs (GET /pipeline-sets/:id/published-models; model values only, never prompts).
+async function showPublishedModels(ref: string, options: { project?: string; json?: boolean }): Promise<void> {
+  const found = await resolveSet(ref, options.project);
+  if (!found) return;
+  const body = await handleApiResponse<{ published_version: number | null; steps: PublishedModelRow[] }>(
+    apiFetch(`/pipeline-sets/${encodeURIComponent(found.id)}/published-models`),
+  );
+  if (!body) return;
+  if (options.json) {
+    console.log(JSON.stringify(body.steps, null, 2));
+    return;
+  }
+  console.log(`Published v${body.published_version ?? "?"}: ${body.steps.length} step${body.steps.length === 1 ? "" : "s"}`);
+  for (const r of body.steps) console.log(`  ${r.step} / ${r.child_pipeline} / ${r.step_key} -- ${r.task ?? "-"} -- ${r.model ?? "-"}`);
+}
+
+export async function showPipelineSet(ref: string, options: { project?: string; json?: boolean; published?: boolean }): Promise<void> {
+  if (options.published) return showPublishedModels(ref, options);
   const set = await loadSet(ref, options.project);
   if (!set) return;
   if (options.json) {
