@@ -5,7 +5,7 @@ vi.mock("../lib/api.js", async () => {
   const actual = await vi.importActual<typeof import("../lib/api.js")>("../lib/api.js");
   return { ...actual, apiFetch: (...args: unknown[]) => apiFetch(...args) };
 });
-const { maskInputs, showPipeline, startPipelineRun, clonePipeline, archivePipeline, restorePipeline } = await import("./pipelines.js");
+const { maskInputs, showPipeline, updateStep, startPipelineRun, clonePipeline, archivePipeline, restorePipeline } = await import("./pipelines.js");
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const pl = (n: number, over: Record<string, unknown> = {}) => ({ id: `id${n}`, slug: `slug-${n}`, name: `Pipeline ${n}`, description: "d", project_id: "p1", created_at: "2026-11-19", ...over });
@@ -223,6 +223,74 @@ describe("pipelines show: model pins", () => {
     out();
     await startPipelineRun("song", { project: "pB", param: [] });
     expect(String(apiFetch.mock.calls[0][0])).toContain("projectId=pB");
+  });
+});
+
+describe("pipelines update-step: change one step's model pin", () => {
+  afterEach(() => { apiFetch.mockReset(); vi.restoreAllMocks(); process.exitCode = 0; });
+  const detail = {
+    ...pl(7, { slug: "song", project_id: "pB" }),
+    inputs: [],
+    steps: [
+      { key: "get_row", type: "task", task_slug: "t-get", inputs: { table_id: "t" }, expose: { row: "row" } },
+      { key: "generate_script", type: "task", task_slug: "t-script", inputs: { model: "old/model", prompt: "p" } },
+      { key: "generate_song", type: "task", task_slug: "t-song", inputs: { song_model: "old/song" } },
+    ],
+  };
+  const mockDetail = () => apiFetch
+    .mockResolvedValueOnce(json({ pipelines: [pl(7, { slug: "song", project_id: "pB" })], total: 1 }))
+    .mockResolvedValueOnce(json(detail));
+
+  it("sets `model` and PATCHes the whole steps array with every other field kept", async () => {
+    mockDetail();
+    apiFetch.mockResolvedValueOnce(json({ ...detail, steps: [] }));
+    const lines = out();
+    await updateStep("song", { step: "generate_script", model: "new/model", project: "pB" });
+    const [path, init] = apiFetch.mock.calls[2];
+    expect(String(path)).toBe("/pipelines/id7");
+    expect(init.method).toBe("PATCH");
+    const body = JSON.parse(String(init.body));
+    expect(body.steps[0]).toEqual(detail.steps[0]);
+    expect(body.steps[1].inputs).toEqual({ model: "new/model", prompt: "p" });
+    expect(body.steps[2]).toEqual(detail.steps[2]);
+    expect(lines[0]).toBe('Step "generate_script" of "Pipeline 7": model old/model -> new/model');
+  });
+
+  it("sets the first *_model input when the step has no `model` (the pin `show` prints)", async () => {
+    mockDetail();
+    apiFetch.mockResolvedValueOnce(json(detail));
+    out();
+    await updateStep("song", { step: "generate_song", model: "suno/v6" });
+    const body = JSON.parse(String(apiFetch.mock.calls[2][1].body));
+    expect(body.steps[2].inputs.song_model).toBe("suno/v6");
+    expect(body.steps[1]).toEqual(detail.steps[1]);
+  });
+
+  it("an unknown step exits 1, lists the step keys, and writes nothing", async () => {
+    mockDetail();
+    const e = errs();
+    await updateStep("song", { step: "nope", model: "m" });
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(e[0]).toContain("nope");
+    expect(e[0]).toContain("get_row");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("a step with no model input exits 1 and names its inputs", async () => {
+    mockDetail();
+    const e = errs();
+    await updateStep("song", { step: "get_row", model: "m" });
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(e[0]).toContain("no model input");
+    expect(e[0]).toContain("table_id");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("an empty --model is refused before any request", async () => {
+    errs();
+    await updateStep("song", { step: "generate_script", model: "  " });
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
   });
 });
 

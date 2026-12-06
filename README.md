@@ -54,6 +54,8 @@ npm link   # makes the `88eggs` command available globally
 88eggs pipelines list [--project <projectId>]   # the pipeline catalog
 88eggs pipelines show <slug> [--project <id>] [--json]  # detail, parameter spec, each step's model pin (--json: steps only)
 88eggs pipelines show <slug> [--project <id>] --inputs [--step <key>] [--json]  # each step's inputs, secrets masked (--json: backup-ready)
+88eggs pipelines update-step <slug> --step <key> --model <model> [--project <id>]
+                                            # change one step's model pin (the input `show` prints)
 88eggs pipelines start <slug> [--project <projectId>] [--name <name>] [--param key=value ...]
                                             # start a pipeline run; unset parameters use the
                                             # pipeline's own defaults
