@@ -163,13 +163,19 @@ export async function listPipelines(
   else if (last?.total !== undefined) console.log(`-- page ${last.page} (limit ${last.limit}, total ${last.total})${last.total > rows.length ? ` -- ${last.total - rows.length} more: use --all or --page` : ""}`);
 }
 
+// The input that holds a step's model pin: `model`, else the first `*_model` (song_model, tts_model, ...).
+// One rule for both reading a pin (`show`) and writing one (`update-step`), so they always agree.
+function modelInputName(inputs: Record<string, unknown>): string | undefined {
+  return "model" in inputs ? "model" : Object.keys(inputs).find((k) => k.endsWith("_model"));
+}
+
 // A step's model pin: its `model` input, else the first `*_model` input (song_model, tts_model, ...).
 // A template pin ({{pipeline.inputs.x}}) is shown as is, with that pipeline input's default alongside.
 export function modelPins(pipeline: PipelineDetail): PinRow[] {
   const defaults = new Map(specOf(pipeline).map((p) => [p.name, p.default]));
   return (pipeline.steps ?? []).map((step) => {
     const inputs = step.inputs ?? {};
-    const name = "model" in inputs ? "model" : Object.keys(inputs).find((k) => k.endsWith("_model"));
+    const name = modelInputName(inputs);
     const value = name === undefined ? undefined : inputs[name];
     const model = typeof value === "string" ? value : value === undefined || value === null ? null : JSON.stringify(value);
     const ref = model === null ? null : /^\{\{\s*pipeline\.inputs\.([\w-]+)\s*\}\}$/.exec(model);
@@ -181,6 +187,35 @@ export function modelPins(pipeline: PipelineDetail): PinRow[] {
       model_default: ref ? (defaults.get(ref[1]) ?? null) : null,
     };
   });
+}
+
+// Change one step's model pin, returning the full steps array for PATCH /pipelines/:id
+// (the backend takes steps as one JSON array) and what changed, for the report.
+export function setStepModel(
+  pipeline: PipelineDetail,
+  key: string,
+  model: string,
+): { steps: PipelineStep[]; input: string; old: string | null } {
+  const steps = pipeline.steps ?? [];
+  const index = steps.findIndex((step) => step.key === key);
+  if (index === -1) {
+    throw new Error(`No step "${key}" in this pipeline. Steps: ${steps.map((s) => s.key).join(", ") || "(none)"}.`);
+  }
+  const inputs = steps[index]!.inputs ?? {};
+  const input = modelInputName(inputs);
+  if (input === undefined) {
+    const names = Object.keys(inputs);
+    throw new Error(
+      `Step "${key}" has no model input (no "model" or "*_model"). Its inputs: ${names.length ? names.join(", ") : "(none)"}.`,
+    );
+  }
+  const value = inputs[input];
+  const old = typeof value === "string" ? value : value === undefined || value === null ? null : JSON.stringify(value);
+  return {
+    steps: steps.map((step, i) => (i === index ? { ...step, inputs: { ...(step.inputs ?? {}), [input]: model } } : step)),
+    input,
+    old,
+  };
 }
 
 const MASKED = "***masked***";
@@ -322,6 +357,38 @@ export async function showPipeline(
       console.log(`  ${r.key} \u00b7 ${r.type} \u00b7 ${r.task} \u00b7 ${pin}`);
     }
   }
+}
+
+// Re-pin one step's model. Reads the definition, changes only that step's model input,
+// and PATCHes the whole steps array back (the backend validates it as one array).
+export async function updateStep(
+  slug: string,
+  options: { step: string; model: string; project?: string },
+): Promise<void> {
+  const model = options.model.trim();
+  if (!model) {
+    console.error("Error: --model must not be empty.");
+    process.exitCode = 1;
+    return;
+  }
+  const pipeline = await resolvePipelineBySlug(slug, options.project);
+  if (!pipeline) return;
+  let change: ReturnType<typeof setStepModel>;
+  try {
+    change = setStepModel(pipeline, options.step, model);
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+    return;
+  }
+  const updated = await handleApiResponse<PipelineDetail>(
+    apiFetch(`/pipelines/${pipeline.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ steps: change.steps }),
+    }),
+  );
+  if (!updated) return;
+  console.log(`Step "${options.step}" of "${pipeline.name}": ${change.input} ${change.old ?? "(none)"} -> ${model}`);
 }
 
 function parseParamOverrides(pairs: string[]): Record<string, string> {

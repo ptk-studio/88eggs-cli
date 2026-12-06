@@ -27,6 +27,7 @@ import {
   retryPipelineRun,
   reviewPipelineRun,
   showPipeline,
+  updateStep,
   startPipelineRun,
   archivePipeline,
   clonePipeline,
@@ -325,6 +326,15 @@ pipelines
     (slug: string, options: { project?: string; json?: boolean; inputs?: boolean; step?: string }) =>
       showPipeline(slug, options),
   );
+
+pipelines
+  .command("update-step <slug>")
+  .description("Change one step's model pin")
+  .allowUnknownOption()
+  .option("--project <projectId>", "needed when the slug is in more than one project")
+  .requiredOption("--step <key>", "the step key (see `pipelines show`)")
+  .requiredOption("--model <model>", "the model id to pin")
+  .action((slug: string, options: { step: string; model: string; project?: string }) => updateStep(slug, options));
 
 pipelines
   .command("start <slug>")
