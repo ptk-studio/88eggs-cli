@@ -277,7 +277,8 @@ function printStepInputs(steps: PipelineStep[]): void {
     if (entries.length === 0) {
       console.log("  (no inputs)");
     }
-    for (const [name, value] of entries) {
+    for (const [name, raw] of entries) {
+      const value = typeof raw === "string" ? cut(raw) : raw;
       if (typeof value === "string" && value.includes("\n")) {
         console.log(`  ${name}: |`);
         for (const line of value.split("\n")) {
@@ -286,7 +287,7 @@ function printStepInputs(steps: PipelineStep[]): void {
       } else if (typeof value === "string") {
         console.log(`  ${name}: ${value}`);
       } else {
-        console.log(`  ${name}: ${JSON.stringify(value)}`);
+        console.log(`  ${name}: ${cut(JSON.stringify(value) ?? "undefined")}`);
       }
     }
   }
@@ -359,36 +360,116 @@ export async function showPipeline(
   }
 }
 
-// Re-pin one step's model. Reads the definition, changes only that step's model input,
+// Parse repeated `--set name=value`: split on the first "=" only, value kept verbatim.
+export function parseSets(pairs: string[]): Array<[string, string]> {
+  return pairs.map((pair) => {
+    const at = pair.indexOf("=");
+    if (at === -1) throw new Error(`Invalid --set "${pair}" -- expected name=value.`);
+    const name = pair.slice(0, at);
+    if (name.trim() === "") throw new Error(`Invalid --set "${pair}" -- the input name must not be empty.`);
+    return [name, pair.slice(at + 1)];
+  });
+}
+
+// Set existing inputs of one step. Refuses (throws) before anything is written if the step or an input does not exist.
+// Other steps and other inputs are returned unchanged.
+export function setStepInputs(
+  steps: PipelineStep[],
+  key: string,
+  sets: Array<[string, string]>,
+): { steps: PipelineStep[]; changes: Array<{ name: string; old: unknown; value: string }> } {
+  const index = steps.findIndex((step) => step.key === key);
+  if (index === -1) {
+    throw new Error(`No step "${key}" in this pipeline. Steps: ${steps.map((s) => s.key).join(", ") || "(none)"}.`);
+  }
+  const inputs = steps[index]!.inputs ?? {};
+  const names = Object.keys(inputs);
+  for (const [name] of sets) {
+    if (!Object.prototype.hasOwnProperty.call(inputs, name)) {
+      throw new Error(`Step "${key}" has no input "${name}". Its inputs: ${names.length ? names.join(", ") : "(none)"}.`);
+    }
+  }
+  const next = { ...inputs };
+  const changes = sets.map(([name, value]) => {
+    const change = { name, old: next[name], value };
+    next[name] = value;
+    return change;
+  });
+  return { steps: steps.map((step, i) => (i === index ? { ...step, inputs: next } : step)), changes };
+}
+
+const SHOW_CUT = 200;
+function cut(text: string): string {
+  return text.length > SHOW_CUT ? `${text.slice(0, SHOW_CUT)}... (+${text.length - SHOW_CUT} chars)` : text;
+}
+function shown(name: string, value: unknown): string {
+  const masked = maskValue(name, value);
+  return cut(typeof masked === "string" ? masked : JSON.stringify(masked));
+}
+
+// Change one step's model pin and/or inputs. Reads the definition, changes only that step,
 // and PATCHes the whole steps array back (the backend validates it as one array).
 export async function updateStep(
   slug: string,
-  options: { step: string; model: string; project?: string },
+  options: { step: string; model?: string; set?: string[]; dryRun?: boolean; project?: string },
 ): Promise<void> {
-  const model = options.model.trim();
-  if (!model) {
+  const model = options.model?.trim();
+  if (options.model !== undefined && !model) {
     console.error("Error: --model must not be empty.");
     process.exitCode = 1;
     return;
   }
-  const pipeline = await resolvePipelineBySlug(slug, options.project);
-  if (!pipeline) return;
-  let change: ReturnType<typeof setStepModel>;
+  if (model === undefined && !(options.set && options.set.length > 0)) {
+    console.error("Error: give --model and/or --set <name>=<value>.");
+    process.exitCode = 1;
+    return;
+  }
+  let sets: Array<[string, string]>;
   try {
-    change = setStepModel(pipeline, options.step, model);
+    sets = parseSets(options.set ?? []);
   } catch (error) {
     console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
     return;
   }
+  const pipeline = await resolvePipelineBySlug(slug, options.project);
+  if (!pipeline) return;
+  const lines: string[] = [];
+  let steps = pipeline.steps ?? [];
+  try {
+    if (model !== undefined) {
+      const change = setStepModel(pipeline, options.step, model);
+      steps = change.steps;
+      lines.push(`${change.input} ${change.old ?? "(none)"} -> ${model}`);
+    }
+    if (sets.length > 0) {
+      const change = setStepInputs(steps, options.step, sets);
+      steps = change.steps;
+      for (const c of change.changes) lines.push(`${c.name}\n    before: ${shown(c.name, c.old)}\n    after:  ${shown(c.name, c.value)}`);
+    }
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+    return;
+  }
+  if (options.dryRun) {
+    console.log(`Dry run, nothing written. Step "${options.step}" of "${pipeline.name}" would change:`);
+    for (const line of lines) console.log(`  ${line}`);
+    return;
+  }
   const updated = await handleApiResponse<PipelineDetail>(
     apiFetch(`/pipelines/${pipeline.id}`, {
       method: "PATCH",
-      body: JSON.stringify({ steps: change.steps }),
+      body: JSON.stringify({ steps }),
     }),
   );
   if (!updated) return;
-  console.log(`Step "${options.step}" of "${pipeline.name}": ${change.input} ${change.old ?? "(none)"} -> ${model}`);
+  if (sets.length === 0) {
+    console.log(`Step "${options.step}" of "${pipeline.name}": ${lines[0]}`);
+    return;
+  }
+  console.log(`Step "${options.step}" of "${pipeline.name}":`);
+  for (const line of lines) console.log(`  ${line}`);
 }
 
 function parseParamOverrides(pairs: string[]): Record<string, string> {

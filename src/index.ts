@@ -329,12 +329,14 @@ pipelines
 
 pipelines
   .command("update-step <slug>")
-  .description("Change one step's model pin")
+  .description("Change one step's model pin and/or set its inputs (--set name=value, repeatable)")
   .allowUnknownOption()
   .option("--project <projectId>", "needed when the slug is in more than one project")
   .requiredOption("--step <key>", "the step key (see `pipelines show`)")
-  .requiredOption("--model <model>", "the model id to pin")
-  .action((slug: string, options: { step: string; model: string; project?: string }) => updateStep(slug, options));
+  .option("--model <model>", "the model id to pin")
+  .option("--set <nameValue>", "set an existing input of the step: name=value (split on the first =; repeatable)", (v: string, prev: string[] = []) => [...prev, v])
+  .option("--dry-run", "print the before/after of the step and write nothing")
+  .action((slug: string, options: { step: string; model?: string; set?: string[]; dryRun?: boolean; project?: string }) => updateStep(slug, options));
 
 pipelines
   .command("start <slug>")

@@ -294,6 +294,104 @@ describe("pipelines update-step: change one step's model pin", () => {
   });
 });
 
+describe("pipelines update-step --set (0.15.0)", () => {
+  afterEach(() => { apiFetch.mockReset(); vi.restoreAllMocks(); process.exitCode = 0; });
+  const detail = {
+    ...pl(8, { slug: "quiz", project_id: "pB" }),
+    inputs: [],
+    steps: [
+      { key: "make", type: "task", task_slug: "t-make", inputs: { model: "m/1", prompt: "p" } },
+      { key: "upload", type: "task", task_slug: "youtube-uploader-task", inputs: { title: "T", description: "old text", tags: "a" } },
+    ],
+  };
+  const mockDetail = () => apiFetch
+    .mockResolvedValueOnce(json({ pipelines: [pl(8, { slug: "quiz", project_id: "pB" })], total: 1 }))
+    .mockResolvedValueOnce(json(detail));
+  const patched = () => JSON.parse(String(apiFetch.mock.calls[2][1].body)).steps;
+
+  it("sets one input; PATCHes the whole array; other steps and inputs unchanged", async () => {
+    mockDetail();
+    apiFetch.mockResolvedValueOnce(json(detail));
+    out();
+    await updateStep("quiz", { step: "upload", set: ["description=new text"] });
+    expect(apiFetch.mock.calls[2][1].method).toBe("PATCH");
+    const steps = patched();
+    expect(steps[0]).toEqual(detail.steps[0]);
+    expect(steps[1].inputs).toEqual({ title: "T", description: "new text", tags: "a" });
+  });
+
+  it("repeated --set changes several inputs, and works together with --model", async () => {
+    mockDetail();
+    apiFetch.mockResolvedValueOnce(json(detail));
+    out();
+    await updateStep("quiz", { step: "upload", set: ["title=T2", "tags=b,c"] });
+    expect(patched()[1].inputs).toEqual({ title: "T2", description: "old text", tags: "b,c" });
+    apiFetch.mockReset();
+    mockDetail();
+    apiFetch.mockResolvedValueOnce(json(detail));
+    await updateStep("quiz", { step: "make", model: "m/2", set: ["prompt=q"] });
+    expect(patched()[0].inputs).toEqual({ model: "m/2", prompt: "q" });
+  });
+
+  it("splits on the first = only and keeps the value verbatim", async () => {
+    mockDetail();
+    apiFetch.mockResolvedValueOnce(json(detail));
+    out();
+    const line = "Mochi List (free): https://apps.apple.com/app/id6762054793?ct=yq-desc-lister";
+    await updateStep("quiz", { step: "upload", set: [`description=${line}\n  keep = this `] });
+    expect(patched()[1].inputs.description).toBe(`${line}\n  keep = this `);
+  });
+
+  it("an unknown input is refused, lists the step's inputs, writes nothing", async () => {
+    mockDetail();
+    const e = errs();
+    await updateStep("quiz", { step: "upload", set: ["nope=1"] });
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(e[0]).toContain("nope");
+    expect(e[0]).toContain("description");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("an unknown step is refused and writes nothing", async () => {
+    mockDetail();
+    const e = errs();
+    await updateStep("quiz", { step: "zzz", set: ["description=x"] });
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(e[0]).toContain("make");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("an empty name, or no =, is refused before any request", async () => {
+    const e = errs();
+    await updateStep("quiz", { step: "upload", set: ["=x"] });
+    await updateStep("quiz", { step: "upload", set: ["abc"] });
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(e).toHaveLength(2);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("--dry-run prints before/after and writes nothing", async () => {
+    mockDetail();
+    const lines = out();
+    await updateStep("quiz", { step: "upload", set: ["description=new"], dryRun: true });
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(lines.join("\n")).toContain("before: old text");
+    expect(lines.join("\n")).toContain("after:  new");
+  });
+
+  it("show --inputs cuts long values at 200 chars", async () => {
+    apiFetch
+      .mockResolvedValueOnce(json({ pipelines: [pl(8, { slug: "quiz", project_id: "pB" })], total: 1 }))
+      .mockResolvedValueOnce(json({ ...detail, steps: [{ key: "upload", type: "task", task_slug: "t", inputs: { description: "x".repeat(300) } }] }));
+    const lines = out();
+    await showPipeline("quiz", { inputs: true });
+    const row = lines.find((l) => l.includes("description"))!;
+    expect(row).toContain("x".repeat(200));
+    expect(row).not.toContain("x".repeat(201));
+    expect(row).toContain("+100 chars");
+  });
+});
+
 describe("pipelines show --inputs", () => {
   afterEach(() => { apiFetch.mockReset(); vi.restoreAllMocks(); process.exitCode = 0; });
   const detail = {
