@@ -389,6 +389,13 @@ export function setStepInputs(
       throw new Error(`Step "${key}" has no input "${name}". Its inputs: ${names.length ? names.join(", ") : "(none)"}.`);
     }
   }
+  for (const [name] of sets) {
+    const old = inputs[name];
+    if (typeof old !== "string") {
+      const type = old === null ? "null" : Array.isArray(old) ? "array" : typeof old;
+      throw new Error(`Input "${name}" of step "${key}" is a ${type}; --set only sets text inputs.`);
+    }
+  }
   const next = { ...inputs };
   const changes = sets.map(([name, value]) => {
     const change = { name, old: next[name], value };
@@ -443,6 +450,12 @@ export async function updateStep(
       lines.push(`${change.input} ${change.old ?? "(none)"} -> ${model}`);
     }
     if (sets.length > 0) {
+      if (model !== undefined) {
+        const pinned = modelInputName(steps.find((step) => step.key === options.step)?.inputs ?? {});
+        if (pinned !== undefined && sets.some(([name]) => name === pinned)) {
+          throw new Error(`--set ${pinned} conflicts with --model (both set the step's model input). Use one.`);
+        }
+      }
       const change = setStepInputs(steps, options.step, sets);
       steps = change.steps;
       for (const c of change.changes) lines.push(`${c.name}\n    before: ${shown(c.name, c.old)}\n    after:  ${shown(c.name, c.value)}`);

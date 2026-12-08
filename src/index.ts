@@ -330,7 +330,6 @@ pipelines
 pipelines
   .command("update-step <slug>")
   .description("Change one step's model pin and/or set its inputs (--set name=value, repeatable)")
-  .allowUnknownOption()
   .option("--project <projectId>", "needed when the slug is in more than one project")
   .requiredOption("--step <key>", "the step key (see `pipelines show`)")
   .option("--model <model>", "the model id to pin")

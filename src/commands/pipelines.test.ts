@@ -370,6 +370,32 @@ describe("pipelines update-step --set (0.15.0)", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("refuses --set on a number, boolean or object input (no silent type change), writes nothing", async () => {
+    const typed = { ...detail, steps: [{ key: "s", type: "task", task_slug: "t", inputs: { count: 3, shorts: false, cfg: { a: 1 }, text: "x" } }] };
+    for (const [set, type] of [["count=5", "number"], ["shorts=false", "boolean"], ["cfg=1", "object"]]) {
+      apiFetch.mockReset();
+      apiFetch
+        .mockResolvedValueOnce(json({ pipelines: [pl(8, { slug: "quiz", project_id: "pB" })], total: 1 }))
+        .mockResolvedValueOnce(json(typed));
+      const e = errs();
+      await updateStep("quiz", { step: "s", set: [set!] });
+      expect(apiFetch).toHaveBeenCalledTimes(2);
+      expect(e[0]).toContain(`is a ${type}`);
+      expect(process.exitCode).toBe(1);
+      vi.restoreAllMocks();
+      process.exitCode = 0;
+    }
+  });
+
+  it("refuses --set on the model input when --model is also given", async () => {
+    mockDetail();
+    const e = errs();
+    await updateStep("quiz", { step: "make", model: "m/2", set: ["model=x"] });
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(e[0]).toContain("conflicts with --model");
+    expect(process.exitCode).toBe(1);
+  });
+
   it("--dry-run prints before/after and writes nothing", async () => {
     mockDetail();
     const lines = out();
