@@ -322,8 +322,9 @@ pipelines
   .option("--json", "print only the steps: [{key, type, task, model, model_default}] (with --inputs: [{key, type, task, inputs}])")
   .option("--inputs", "print each step's inputs (secret-looking values masked)")
   .option("--step <key>", "with --inputs: only this step")
+  .option("--full", "with --inputs: print every value whole (the default cuts text at 200 characters; --json is always whole)")
   .action(
-    (slug: string, options: { project?: string; json?: boolean; inputs?: boolean; step?: string }) =>
+    (slug: string, options: { project?: string; json?: boolean; inputs?: boolean; step?: string; full?: boolean }) =>
       showPipeline(slug, options),
   );
 
@@ -335,7 +336,8 @@ pipelines
   .option("--model <model>", "the model id to pin")
   .option("--set <nameValue>", "set an existing input of the step: name=value (split on the first =; repeatable)", (v: string, prev: string[] = []) => [...prev, v])
   .option("--dry-run", "print the before/after of the step and write nothing")
-  .action((slug: string, options: { step: string; model?: string; set?: string[]; dryRun?: boolean; project?: string }) => updateStep(slug, options));
+  .option("--allow-marker", "let a --set value contain a \"... (+N chars)\" cut marker (refused by default)")
+  .action((slug: string, options: { step: string; model?: string; set?: string[]; dryRun?: boolean; allowMarker?: boolean; project?: string }) => updateStep(slug, options));
 
 pipelines
   .command("start <slug>")

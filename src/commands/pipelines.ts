@@ -270,7 +270,7 @@ function selectSteps(pipeline: PipelineDetail, stepKey?: string): PipelineStep[]
   return found;
 }
 
-function printStepInputs(steps: PipelineStep[]): void {
+function printStepInputs(steps: PipelineStep[], full = false): void {
   for (const step of steps) {
     console.log(`${step.key} \u00b7 ${step.type ?? "-"} \u00b7 ${step.task_slug ?? step.workflow_slug ?? "-"}`);
     const entries = Object.entries(maskInputs(step.inputs ?? {}));
@@ -278,7 +278,7 @@ function printStepInputs(steps: PipelineStep[]): void {
       console.log("  (no inputs)");
     }
     for (const [name, raw] of entries) {
-      const value = typeof raw === "string" ? cut(raw) : raw;
+      const value = typeof raw === "string" && !full ? cut(raw) : raw;
       if (typeof value === "string" && value.includes("\n")) {
         console.log(`  ${name}: |`);
         for (const line of value.split("\n")) {
@@ -287,7 +287,7 @@ function printStepInputs(steps: PipelineStep[]): void {
       } else if (typeof value === "string") {
         console.log(`  ${name}: ${value}`);
       } else {
-        console.log(`  ${name}: ${cut(JSON.stringify(value) ?? "undefined")}`);
+        console.log(`  ${name}: ${full ? (JSON.stringify(value) ?? "undefined") : cut(JSON.stringify(value) ?? "undefined")}`);
       }
     }
   }
@@ -310,8 +310,13 @@ function printDetail(pipeline: PipelineDetail): void {
 
 export async function showPipeline(
   slug: string,
-  options: { project?: string; json?: boolean; inputs?: boolean; step?: string } = {},
+  options: { project?: string; json?: boolean; inputs?: boolean; step?: string; full?: boolean } = {},
 ): Promise<void> {
+  if (options.full && !options.inputs) {
+    console.error("Error: --full needs --inputs.");
+    process.exitCode = 1;
+    return;
+  }
   if (options.step !== undefined && !options.inputs) {
     console.error("Error: --step needs --inputs.");
     process.exitCode = 1;
@@ -342,7 +347,7 @@ export async function showPipeline(
       return;
     }
     printDetail(pipeline);
-    printStepInputs(steps);
+    printStepInputs(steps, options.full);
     return;
   }
   if (options.json) {
@@ -361,13 +366,19 @@ export async function showPipeline(
 }
 
 // Parse repeated `--set name=value`: split on the first "=" only, value kept verbatim.
-export function parseSets(pairs: string[]): Array<[string, string]> {
+export function parseSets(pairs: string[], allowMarker = false): Array<[string, string]> {
   return pairs.map((pair) => {
     const at = pair.indexOf("=");
     if (at === -1) throw new Error(`Invalid --set "${pair}" -- expected name=value.`);
     const name = pair.slice(0, at);
     if (name.trim() === "") throw new Error(`Invalid --set "${pair}" -- the input name must not be empty.`);
-    return [name, pair.slice(at + 1)];
+    const value = pair.slice(at + 1);
+    if (!allowMarker && TRUNCATION_MARKER.test(value)) {
+      throw new Error(
+        `--set ${name}: the value contains a "... (+N chars)" marker, which \`pipelines show\` adds when it cuts a long value. It is not the real text. Use \`show --inputs --full\` or \`--json\` for the whole value, or pass --allow-marker if the marker is really part of the text.`,
+      );
+    }
+    return [name, value];
   });
 }
 
@@ -406,6 +417,8 @@ export function setStepInputs(
 }
 
 const SHOW_CUT = 200;
+// The marker `cut` appends. A value containing it came from cut output and is not the real text.
+export const TRUNCATION_MARKER = /\.\.\. \(\+\d+ chars\)/;
 function cut(text: string): string {
   return text.length > SHOW_CUT ? `${text.slice(0, SHOW_CUT)}... (+${text.length - SHOW_CUT} chars)` : text;
 }
@@ -418,7 +431,7 @@ function shown(name: string, value: unknown): string {
 // and PATCHes the whole steps array back (the backend validates it as one array).
 export async function updateStep(
   slug: string,
-  options: { step: string; model?: string; set?: string[]; dryRun?: boolean; project?: string },
+  options: { step: string; model?: string; set?: string[]; dryRun?: boolean; allowMarker?: boolean; project?: string },
 ): Promise<void> {
   const model = options.model?.trim();
   if (options.model !== undefined && !model) {
@@ -433,7 +446,7 @@ export async function updateStep(
   }
   let sets: Array<[string, string]>;
   try {
-    sets = parseSets(options.set ?? []);
+    sets = parseSets(options.set ?? [], options.allowMarker);
   } catch (error) {
     console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

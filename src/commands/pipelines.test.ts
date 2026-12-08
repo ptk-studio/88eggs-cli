@@ -294,7 +294,7 @@ describe("pipelines update-step: change one step's model pin", () => {
   });
 });
 
-describe("pipelines update-step --set (0.15.0)", () => {
+describe("pipelines update-step --set (0.15.0), show --full (0.16.0)", () => {
   afterEach(() => { apiFetch.mockReset(); vi.restoreAllMocks(); process.exitCode = 0; });
   const detail = {
     ...pl(8, { slug: "quiz", project_id: "pB" }),
@@ -415,6 +415,41 @@ describe("pipelines update-step --set (0.15.0)", () => {
     expect(row).toContain("x".repeat(200));
     expect(row).not.toContain("x".repeat(201));
     expect(row).toContain("+100 chars");
+  });
+
+  it("show --inputs --full prints the whole value, no marker", async () => {
+    apiFetch
+      .mockResolvedValueOnce(json({ pipelines: [pl(8, { slug: "quiz", project_id: "pB" })], total: 1 }))
+      .mockResolvedValueOnce(json({ ...detail, steps: [{ key: "upload", type: "task", task_slug: "t", inputs: { description: "x".repeat(300), extra: { k: "y".repeat(300) } } }] }));
+    const lines = out();
+    await showPipeline("quiz", { inputs: true, full: true });
+    const text = lines.join("\n");
+    expect(text).toContain("x".repeat(300));
+    expect(text).toContain("y".repeat(300));
+    expect(text).not.toContain("chars)");
+  });
+
+  it("--full without --inputs is refused", async () => {
+    const e = errs();
+    await showPipeline("quiz", { full: true });
+    expect(e[0]).toContain("--full needs --inputs");
+    expect(process.exitCode).toBe(1);
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("--set refuses a value with the truncation marker, writes nothing", async () => {
+    const e = errs();
+    await updateStep("quiz", { step: "upload", set: ["description=start... (+100 chars)"] });
+    expect(e[0]).toContain("marker");
+    expect(process.exitCode).toBe(1);
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("--set --allow-marker lets a marker through", async () => {
+    mockDetail();
+    const lines = out();
+    await updateStep("quiz", { step: "upload", set: ["description=a... (+5 chars)"], allowMarker: true, dryRun: true });
+    expect(lines.join("\n")).toContain("after:  a... (+5 chars)");
   });
 });
 
