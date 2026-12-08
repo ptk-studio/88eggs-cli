@@ -53,7 +53,7 @@ npm link   # makes the `88eggs` command available globally
 
 88eggs pipelines list [--project <projectId>]   # the pipeline catalog
 88eggs pipelines show <slug> [--project <id>] [--json]  # detail, parameter spec, each step's model pin (--json: steps only)
-88eggs pipelines show <slug> [--project <id>] --inputs [--step <key>] [--full] [--json]  # each step's inputs, secrets masked; text cuts values at 200 chars ("... (+N chars)"), --full prints them whole, --json is whole (backups: use --json)
+88eggs pipelines show <slug> [--project <id>] --inputs [--step <key>] [--json]  # each step's inputs, secrets masked; text cuts values at 200 chars ("... (+N chars)") and says so, --json is whole (backups: use --json)
 88eggs pipelines update-step <slug> --step <key> [--model <model>] [--set <name>=<value> ...] [--dry-run] [--allow-marker] [--project <id>]
                                             # change one step's model pin and/or set existing inputs
                                             # (split on the first =, value verbatim; unknown step/input refused;
@@ -246,4 +246,4 @@ hand after a release: `88eggs login`, then `88eggs whoami` and
 `88eggs projects list`.
 
 
-**Backups and cut values.** `pipelines show --inputs` cuts long text at 200 characters and appends `... (+N chars)`. Never save that text back. Take backups with `pipelines show <slug> --inputs --json` (or `--full` in text). `update-step --set` refuses any value containing a `... (+N chars)` marker unless you pass `--allow-marker`.
+**Backups and cut values.** `pipelines show --inputs` cuts long text at 200 characters and appends `... (+N chars)`. Never save that text back. Take backups with `pipelines show <slug> --inputs --json`. `update-step --set` refuses any value containing a `... (+N chars)` marker unless you pass `--allow-marker`.

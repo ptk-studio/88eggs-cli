@@ -322,9 +322,8 @@ pipelines
   .option("--json", "print only the steps: [{key, type, task, model, model_default}] (with --inputs: [{key, type, task, inputs}])")
   .option("--inputs", "print each step's inputs (secret-looking values masked)")
   .option("--step <key>", "with --inputs: only this step")
-  .option("--full", "with --inputs: print every value whole (the default cuts text at 200 characters; --json is always whole)")
   .action(
-    (slug: string, options: { project?: string; json?: boolean; inputs?: boolean; step?: string; full?: boolean }) =>
+    (slug: string, options: { project?: string; json?: boolean; inputs?: boolean; step?: string }) =>
       showPipeline(slug, options),
   );
 

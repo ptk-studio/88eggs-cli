@@ -270,7 +270,8 @@ function selectSteps(pipeline: PipelineDetail, stepKey?: string): PipelineStep[]
   return found;
 }
 
-function printStepInputs(steps: PipelineStep[], full = false): void {
+function printStepInputs(steps: PipelineStep[]): void {
+  let wasCut = false;
   for (const step of steps) {
     console.log(`${step.key} \u00b7 ${step.type ?? "-"} \u00b7 ${step.task_slug ?? step.workflow_slug ?? "-"}`);
     const entries = Object.entries(maskInputs(step.inputs ?? {}));
@@ -278,7 +279,8 @@ function printStepInputs(steps: PipelineStep[], full = false): void {
       console.log("  (no inputs)");
     }
     for (const [name, raw] of entries) {
-      const value = typeof raw === "string" && !full ? cut(raw) : raw;
+      if (typeof raw === "string" && raw.length > SHOW_CUT) wasCut = true;
+      const value = typeof raw === "string" ? cut(raw) : raw;
       if (typeof value === "string" && value.includes("\n")) {
         console.log(`  ${name}: |`);
         for (const line of value.split("\n")) {
@@ -287,9 +289,14 @@ function printStepInputs(steps: PipelineStep[], full = false): void {
       } else if (typeof value === "string") {
         console.log(`  ${name}: ${value}`);
       } else {
-        console.log(`  ${name}: ${full ? (JSON.stringify(value) ?? "undefined") : cut(JSON.stringify(value) ?? "undefined")}`);
+        const text = JSON.stringify(value) ?? "undefined";
+        if (text.length > SHOW_CUT) wasCut = true;
+        console.log(`  ${name}: ${cut(text)}`);
       }
     }
+  }
+  if (wasCut) {
+    console.log(`(values cut at ${SHOW_CUT} chars; use --json for the whole values)`);
   }
 }
 
@@ -310,13 +317,8 @@ function printDetail(pipeline: PipelineDetail): void {
 
 export async function showPipeline(
   slug: string,
-  options: { project?: string; json?: boolean; inputs?: boolean; step?: string; full?: boolean } = {},
+  options: { project?: string; json?: boolean; inputs?: boolean; step?: string } = {},
 ): Promise<void> {
-  if (options.full && !options.inputs) {
-    console.error("Error: --full needs --inputs.");
-    process.exitCode = 1;
-    return;
-  }
   if (options.step !== undefined && !options.inputs) {
     console.error("Error: --step needs --inputs.");
     process.exitCode = 1;
@@ -347,7 +349,7 @@ export async function showPipeline(
       return;
     }
     printDetail(pipeline);
-    printStepInputs(steps, options.full);
+    printStepInputs(steps);
     return;
   }
   if (options.json) {
@@ -375,7 +377,7 @@ export function parseSets(pairs: string[], allowMarker = false): Array<[string, 
     const value = pair.slice(at + 1);
     if (!allowMarker && TRUNCATION_MARKER.test(value)) {
       throw new Error(
-        `--set ${name}: the value contains a "... (+N chars)" marker, which \`pipelines show\` adds when it cuts a long value. It is not the real text. Use \`show --inputs --full\` or \`--json\` for the whole value, or pass --allow-marker if the marker is really part of the text.`,
+        `--set ${name}: the value contains a "... (+N chars)" marker, which \`pipelines show\` adds when it cuts a long value. It is not the real text. Use \`show --inputs --json\` for the whole value, or pass --allow-marker if the marker is really part of the text.`,
       );
     }
     return [name, value];
